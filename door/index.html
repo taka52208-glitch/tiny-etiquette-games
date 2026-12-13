@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The Door-Open Button Person</title>
+<meta name="description" content="You ended up standing in front of the elevator buttons. Wait for the runners. Don't wait for people who aren't coming. Don't keep the people behind you waiting. Never squeeze anyone in the doors.">
+<meta property="og:title" content="The Door-Open Button Person"><meta property="og:description" content="You are standing in front of the elevator buttons. Open or close?"><meta property="og:image" content="https://taka52208-glitch.github.io/tiny-etiquette-games/door/ogp_en.png"><meta name="twitter:card" content="summary_large_image">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#1e1f22;font-family:system-ui,"Segoe UI",Roboto,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;color:#222;touch-action:none;-webkit-user-select:none;user-select:none}
+#wrap{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100vw,430px);overflow:hidden;background:#333}
+canvas{display:block;width:100%;height:100%}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:26px;background:rgba(26,28,34,.93);color:#f2f2f2;text-align:center}
+.ov h1{font-size:32px;letter-spacing:.1em}
+.ov p{font-size:14px;line-height:1.9;max-width:330px}
+.ov button{font:inherit;font-size:17px;min-height:48px;padding:10px 26px;border-radius:24px;border:0;background:#f0b74a;color:#222;cursor:pointer;font-weight:bold}
+.ov button.sub{background:#555;color:#fff}
+.ov .big{font-size:30px;color:#f0b74a}
+.hide{display:none!important}
+small{opacity:.75;font-size:12px}
+#list,#mlist{font-size:13px;line-height:1.8;text-align:left;white-space:pre-line}
+</style></head>
+<body>
+<div id="wrap"><canvas id="c"></canvas>
+<div id="title" class="ov">
+<h1 style="font-size:25px;letter-spacing:.02em;white-space:nowrap">The Door-Open<br>Button Person</h1>
+<p>In the elevator,<br>you ended up right in front of the buttons.</p>
+<p><small>開 (OPEN) keeps the door open while you hold it.<br>閉 (CLOSE) starts closing the door right away.<br>Wait for people running toward you. Don't wait for people who aren't coming.<br>Don't keep the people behind you waiting too long.<br>And never squeeze anyone in the doors.</small></p>
+<button id="go">Stand at the buttons</button>
+<small>Sound on</small>
+<small id="rec"></small>
+</div>
+<div id="mid" class="ov hide">
+<p id="mname"></p>
+<div id="mres" class="big"></div>
+<div id="mlist"></div>
+<button id="mnext">Next floor</button>
+<button id="mretry" class="sub">Try again</button>
+</div>
+<div id="end" class="ov hide">
+<p>That's all for today's service</p>
+<div class="big" id="etitle"></div>
+<div id="list"></div>
+<div id="escore"></div>
+<small id="ebest"></small>
+<button id="share">Share result</button>
+<button id="again" class="sub">Start over</button>
+</div>
+</div>
+<script>
+// ---- 準備 ----
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+let W,H,DPR,L={};
+function resize(){DPR=Math.min(2,devicePixelRatio||1);W=wrap.clientWidth;H=wrap.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);layout();}
+addEventListener('resize',resize);
+const R=Math.random,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k;
+function layout(){
+ L.top=40;L.dTop=L.top+34;L.dBot=Math.round(H*.63);L.DH=L.dBot-L.dTop;
+ L.DW=Math.min(W*.66,L.DH*.72);L.cx=W/2;L.hz=L.dTop+L.DH*.4;
+ L.pTop=L.dBot+10;const ph=H-L.pTop;
+ L.br=Math.min(W*.15,ph*.27,66);L.by=L.pTop+ph*.58;L.bOpen={x:W*.3,y:L.by};L.bClose={x:W*.7,y:L.by};
+}
+
+// ---- 音 ----
+let ac,master,NB;
+function au(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=.8;master.connect(ac.destination);}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();}
+function nbuf(d){const b=ac.createBuffer(1,Math.max(1,ac.sampleRate*d|0),ac.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=Math.random()*2-1;return b;}
+function tone(f,d,type,vol,t0,f2){if(!ac)return;const t=ac.currentTime+Math.max(0,t0||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.linearRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(vol||.2,t+.012);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(master);o.start(t);o.stop(t+d+.03);}
+function noise(fq,d,vol,q,t0,type){if(!ac)return;NB=NB||nbuf(2);const t=ac.currentTime+Math.max(0,t0||0),s=ac.createBufferSource();s.buffer=NB;const f=ac.createBiquadFilter();f.type=type||'bandpass';f.frequency.value=fq;f.Q.value=q||1;const g=ac.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(vol,t+Math.min(.08,d/4));g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(g).connect(master);s.start(t,Math.random()*.5,d+.05);}
+function chime(){tone(1046,1.1,'sine',.14);tone(784,1.4,'sine',.12,.32);}
+function motor(){noise(260,1.2,.05,.7,0,'lowpass');}
+function click(){tone(1500,.04,'square',.04);}
+function buzzer(){tone(140,.55,'sawtooth',.09);tone(146,.55,'sawtooth',.06);}
+function sigh(){noise(700,1.1,.07,.8);}
+function tsk(){noise(3200,.035,.18,2);}
+function step(){noise(240,.08,.12,1.2);}
+function blip(){tone(560+R()*80,.05,'triangle',.04);}
+
+// ---- 階 ----
+// k: rider=乗る人 exit=降りる人 wave=「どうぞ」の人 walker=通るだけの人
+// look: suit hair skirt bald belly wheel cane kid nurse phone
+const STAGES=[
+{name:'Office Building, Morning',sign:'1F  LOBBY',fl:'1',wall:['#e4dfd2','#c9c1ad'],floor:'#9a927f',auto:4.0,lim:30,
+ hint:'When someone comes, hold OPEN',
+ lines:[],
+ people:[
+  {k:'rider',ap:.3,x:-.5,z:.75,sp:.2,look:{suit:'#3b4a63',hair:'#222'}},
+  {k:'rider',ap:1.0,x:.6,z:.85,sp:.22,look:{suit:'#7a6f66',hair:'#3a2a1e',skirt:true}},
+  {k:'rider',ap:7.4,x:-2.2,z:1,sp:.5,run:true,look:{suit:'#2f3b2f',hair:'#111'},says:[[7.5,'Excuse meee!',1.4],[9.0,'Hold the dooor!',1.4]],steps:true}
+ ]},
+{name:'Shopping Mall, Evening',sign:'3F  WOMEN\'S WEAR / GOODS',fl:'3',wall:['#f3e6d8','#e2cdb8'],floor:'#c2ab90',auto:2.6,lim:30,
+ hint:'Don\'t wait for people who aren\'t coming',
+ lines:[],
+ people:[
+  {k:'rider',ap:.2,x:.3,z:.45,sp:.2,look:{suit:'#b2556a',hair:'#3a2a1e',skirt:true}},
+  {k:'walker',ap:1.0,x:-1.9,z:.35,sp:.5,way:[[1.9,.25,0]],look:{suit:'#4f6b8a',hair:'#222'}},
+  {k:'wave',ap:1.6,x:-.4,z:.9,sp:.2,stopZ:.45,wait:1.5,look:{suit:'#5d5d5d',hair:'#555',phone:true},waveTxt:'(Oh, go ahead without me)'}
+ ]},
+{name:'Head Office, Executive Floor',sign:'12F  EXECUTIVE OFFICES',fl:'12',wall:['#3d3a36','#57514a'],floor:'#6e604f',auto:2.4,lim:40,
+ hint:'The department head is walking over',
+ lines:[[4.3,'(The boss stopped to chat)',3],[9.5,'(Everyone inside waits in silence)',3]],
+ people:[
+  {k:'rider',ap:.4,x:.2,z:1,sp:.12,stopZ:.6,stopDur:4.6,boss:true,look:{suit:'#4b4b52',hair:'#bbb',bald:true,belly:true},says:[[4.2,'Oh, about that thing...',2],[6.6,'Ha ha ha',1.4],[8.3,'Right, thanks then',1.4]]},
+  {k:'walker',ap:2.4,x:1.4,z:.62,sp:.4,way:[[.75,.6,4.6],[1.6,.7,0]],look:{suit:'#2d3a52',hair:'#222'}}
+ ]},
+{name:'Hospital Outpatient Floor',sign:'2F  OUTPATIENT / BILLING',fl:'2',wall:['#e6efee','#cfdedc'],floor:'#a9bdb9',auto:2.0,lim:40,
+ hint:'The slower they walk, the less the door waits',
+ lines:[],
+ people:[
+  {k:'rider',ap:.3,x:-.3,z:.8,sp:.1,bsp:.25,look:{suit:'#7b8fa6',hair:'#888',wheel:true}},
+  {k:'rider',ap:2.5,x:.7,z:.6,sp:.08,bsp:.25,look:{suit:'#8a6f8e',hair:'#ddd',cane:true,skirt:true}},
+  {k:'rider',ap:13.6,x:1.5,z:.5,sp:.55,run:true,look:{suit:'#f2f2f2',hair:'#222',nurse:true},says:[[13.8,'Sorry, getting on!',1.6]],steps:true}
+ ]},
+{name:'Apartment Building, 8th Floor',sign:'8F',fl:'8',wall:['#d7d2c8','#bdb6a8'],floor:'#8e8676',auto:1.6,lim:30,exitStage:true,
+ hint:'Until everyone getting off is out',
+ lines:[],
+ people:[
+  {k:'exit',ap:.9,x:-.25,look:{suit:'#3b4a63',hair:'#222'}},
+  {k:'exit',ap:1.4,x:.2,look:{suit:'#a0522d',hair:'#3a2a1e',skirt:true}},
+  {k:'exit',ap:1.9,x:-.1,look:{suit:'#556b2f',hair:'#111',kid:true}},
+  {k:'exit',ap:2.4,x:.15,look:{suit:'#6b5b7b',hair:'#555'}},
+  {k:'walker',ap:3.4,x:1.7,z:.5,sp:.45,way:[[.3,.2,1.0],[-1.9,.25,0]],look:{suit:'#7a6a4f',hair:'#222'},says:[[5.6,'(Seems to be waiting for the other elevator)',1.8]]},
+  {k:'exit',ap:5.0,x:0,bsp:.45,look:{suit:'#444',hair:'#222'},says:[[4.6,'Oh! Sorry, this is my floor!',1.8]],late:true}
+ ]}
+];
+const RANK=[[0,'The One Who Gets Squeezed'],[150,'Wants to Escape the Buttons'],[250,'Ordinary Passenger'],[330,'Thoughtful Passenger'],[400,'Master of the OPEN Button'],[460,'Guardian Spirit of the Elevator']];
+
+// ---- 状態 ----
+let st='title',si=0,S,t=0,P=[],door,hold=false,scores=[],pops=[],narr=null,back=null,wasted=0,backLv=0,pressedByBack=false,pinches=0,results=[];
+let best=+localStorage.getItem('kb_best_en')||0;
+
+function startStage(i){si=i;S=STAGES[i];t=-.5;wasted=0;backLv=0;pressedByBack=false;pinches=0;pops=[];narr=null;back=null;hold=false;
+ door={d:0,mode:'wait',timer:0,closedAt:0,closeStart:-1,lastHold:false};
+ P=S.people.map(o=>({...o,look:o.look||{},x:o.k==='exit'?o.x:o.x,z:o.k==='exit'?-.36:o.z,st:'hidden',wi:0,pause:0,phase:R()*6,say:null,sayUntil:0,si:0,done:null,pinched:false,awk:false,stepT:0,bowT:-9}));
+ st='play';['title','mid','end'].forEach(id=>document.getElementById(id).classList.add('hide'));}
+
+// ---- ドア ----
+const OPEN_T=.9,CLOSE_T=1.4;
+function occupied(){return P.some(p=>(p.st==='board'||p.st==='exiting')&&p.z>-.29&&p.z<.05);}
+function startClose(){if(door.mode==='closing'||door.mode==='closed')return;door.mode='closing';door.closeStart=t;motor();}
+function startOpen(){if(door.mode==='opening'||door.mode==='open')return;door.mode='opening';motor();}
+function pressOpen(v){if(st!=='play')return;if(v&&!hold){click();}hold=v;}
+function pressClose(){if(st!=='play'||t<0)return;click();if(door.mode==='open'||door.mode==='opening')startClose();}
+function updDoor(dt){
+ if(door.mode==='wait'){if(t>=0){door.mode='opening';chime();motor();}return;}
+ if(hold&&(door.mode==='closing'||(door.mode==='closed'&&t-door.closedAt<.7)))startOpen();
+ const occ=occupied();
+ if(door.mode==='opening'){door.d=Math.min(1,door.d+dt/OPEN_T);if(door.d>=1){door.mode='open';door.timer=S.auto;}}
+ else if(door.mode==='open'){if(hold||occ)door.timer=S.auto;else{door.timer-=dt;if(door.timer<=0)startClose();}}
+ else if(door.mode==='closing'){
+  for(const p of P){if((p.st==='board'||p.st==='exiting')&&p.z>-.29&&p.z<.05&&door.d<.72&&!p.pinched){p.pinched=true;pinches++;buzzer();say(p,p.k==='exit'?'Ow!':'Ouch!',1.2);pop('THUNK');startOpen();return;}}
+  door.d=Math.max(0,door.d-dt/CLOSE_T);if(door.d<=0){door.mode='closed';door.closedAt=t;}}
+ else if(door.mode==='closed'){if(t-door.closedAt>.7)finish();}
+}
+
+// ---- 人 ----
+function say(p,txt,d){p.say=txt;p.sayUntil=t+(d||1.5);blip();}
+function pop(txt){pops.push({txt,x:L.cx,y:L.dTop+L.DH*.45,a:1});}
+function moveTo(p,tx,tz,sp,dt){const dx=tx-p.x,dz=tz-p.z,len=Math.hypot(dx*.6,dz);const s=sp*dt;if(len<=s){p.x=tx;p.z=tz;return true;}p.x+=dx/len*s;p.z+=dz/len*s;p.phase+=dt*(sp>.3?14:8);return false;}
+function needDone(){return P.every(p=>!(p.k==='rider'||p.k==='exit')||p.done!==null);}
+function updPeople(dt){
+ for(const p of P){
+  if(p.says)while(p.si<p.says.length&&t>=p.says[p.si][0]){if(p.st!=='hidden'||p.k==='exit'||p.si>0||t>=p.ap)say(p,p.says[p.si][1],p.says[p.si][2]);p.si++;}
+  if(p.st==='hidden'){if(t>=p.ap){p.st=p.k==='exit'?'exiting':'walk';}else continue;}
+  if(p.steps&&(p.st==='walk')){p.stepT-=dt;if(p.stepT<=0){p.stepT=.17;step();}}
+  if(p.k==='walker'){if(p.st==='walk'){if(p.pause>0){p.pause-=dt;continue;}const w=p.way[p.wi];if(moveTo(p,w[0],w[1],p.sp,dt)){p.pause=w[2];p.wi++;if(p.wi>=p.way.length)p.st='gone';}}continue;}
+  if(p.k==='exit'){
+   if(p.st==='exiting'){
+    // ドアのところでふさがれたら止まる
+    if(p.z>-.08&&p.z<.02&&door.d<.5&&p.done===null){if(!p.blocked){p.blocked=true;if(!p.late)say(p,'Oh, getting off!',1.4);}continue;}
+    p.z+=dt*(p.bsp||.55);p.phase+=dt*8;
+    if(p.z>.05&&p.done===null){p.done=t;}
+    if(p.z>.05){p.st='away';p.tx=p.x>0?1.9:-1.9;}
+   } else if(p.st==='away'){if(moveTo(p,p.tx,.55,.35,dt))p.st='gone';}
+   continue;}
+  if(p.k==='wave'){
+   if(p.st==='walk'){if(p.z<=p.stopZ){p.st='waved';p.waveT=t;say(p,p.waveTxt,1.8);}else moveTo(p,0,0,p.sp,dt);}
+   else if(p.st==='waved'){if(door.mode==='closing'||door.mode==='closed'){if(p.bowT<0){p.bowT=t;}}
+    else if(t>p.waveT+p.wait&&(door.mode==='open'||door.mode==='opening')){p.st='jog';p.awk=true;say(p,'S-sorry to keep you waiting...',1.8);}}
+   else if(p.st==='jog'){if(moveTo(p,0,0,.45,dt)){p.st=door.d>=.55?'board':'atdoor';}}
+   else if(p.st==='board'){p.z-=dt*.5;if(p.z<-.36)p.st='in';}
+   else if(p.st==='atdoor'){if(door.d>=.55)p.st='board';}
+   continue;}
+  // rider
+  if(p.st==='walk'){
+   if(p.stopZ&&!p.stopped&&p.z<=p.stopZ){p.stopped=true;p.pause=p.stopDur;}
+   if(p.pause>0){p.pause-=dt;continue;}
+   if(moveTo(p,0,0,p.sp,dt))p.st='atdoor';}
+  if(p.st==='atdoor'){
+   if(door.d>=.55&&door.mode!=='closed')p.st='board';
+   else if(door.mode==='closing'&&door.d>.12){p.st='board';}
+   else if(!p.missSaid){p.missSaid=true;say(p,'Oh...',1.6);}}
+  if(p.st==='board'){p.z-=dt*(p.bsp||.5);p.phase+=dt*8;if(p.z<-.29&&p.done===null)p.done=t;if(p.z<-.4)p.st='in';}
+ }
+}
+
+// ---- 車内のうしろの人 ----
+function updBack(dt){
+ const open=door.mode==='open'||door.mode==='opening';
+ const waiting=P.some(p=>p.st==='jog');
+ if(open&&needDone()&&!occupied()&&!waiting&&t>1){wasted+=dt;}
+ const lv=wasted>8?4:wasted>5?3:wasted>3?2:wasted>1.5?1:0;
+ if(lv>backLv){backLv=lv;
+  if(lv===1){back={txt:'(A sigh from behind)',until:t+2};sigh();}
+  if(lv===2){back={txt:'(A small tsk from behind)',until:t+2};tsk();}
+  if(lv===3){back={txt:'"...Could you close it, please?"',until:t+2.4};blip();}
+  if(lv===4){back={txt:'(A hand from behind presses CLOSE)',until:t+2.4};pressedByBack=true;hold=false;click();startClose();}}
+ if(t>S.lim&&needDone()&&door.mode!=='closing'&&door.mode!=='closed'){pressedByBack=true;hold=false;back={txt:'(A hand from behind presses CLOSE)',until:t+2.4};startClose();}
+}
+
+// ---- 進行 ----
+function update(dt){
+ if(st!=='play')return;
+ t+=dt;
+ for(const p of pops){p.y-=dt*40;p.a-=dt*1.2;}pops=pops.filter(p=>p.a>0);
+ for(const l of S.lines)if(!l.shown&&t>=l[0]){l.shown=true;narr={txt:l[1],until:t+l[2]};}
+ updPeople(dt);updDoor(dt);if(st==='play')updBack(dt);
+}
+
+function finish(){if(st!=='play')return;st='mid';
+ const need=P.filter(p=>p.k==='rider'||p.k==='exit');const done=need.filter(p=>p.done!==null);const left=need.length-done.length;
+ let Ls=[];
+ const ride=Math.round(30*done.length/need.length);
+ Ls.push(`${S.exitStage?'Let off':'Let on'}: ${done.length} / ${need.length} (${ride} pts)`);
+ let safe;
+ if(left){safe=0;Ls.push(`Left behind: ${left} (0 pts)`);}
+ else{safe=Math.max(0,30-15*pinches);Ls.push(pinches?`Squeezed: ${pinches} (${safe} pts)`:`Safety: nobody squeezed (30 pts)`);}
+ let need_t=0;for(const p of done)need_t=Math.max(need_t,p.done);for(const p of P)if(p.k==='wave'&&p.waveT)need_t=Math.max(need_t,p.waveT);
+ const delay=door.closeStart-need_t;let tg,w;
+ if(pressedByBack){tg=0;w='someone behind you pressed CLOSE';}
+ else if(left){tg=5;w='closed too early';}
+ else if(delay<=1.0){tg=40;w='closed promptly';}
+ else if(delay<=S.auto+.6){tg=26;w='waited for it to close by itself';}
+ else{tg=Math.max(0,Math.round(lerp(26,0,(delay-S.auto-.6)/5)));w='kept the people behind waiting';}
+ const awk=P.some(p=>p.awk);if(awk){tg=Math.min(tg,10);w='made the go-ahead person feel awkward';}
+ Ls.push(`Closing: ${w} (${tg} pts)`);
+ // ひとこと
+ for(const p of need){if(p.done!==null)continue;
+  if(p.boss){Ls.push('(Right before the doors shut, you locked eyes with the boss)');break;}
+  if(p.k==='exit'){Ls.push('(The person who missed their floor walked back down from 9F)');break;}
+  if(p.st==='hidden'||(p.st==='walk'&&p.x*p.x>.5)){Ls.push('(After the doors shut, you heard running footsteps)');break;}
+  Ls.push('(Right before the doors shut, your eyes met)');break;}
+ if(!left&&!pinches&&tg===40&&!awk)Ls.push('(Someone behind you seemed to give a small nod)');
+ const sc=ride+safe+tg;scores[si]=sc;results[si]=Ls;
+ document.getElementById('mname').textContent=`${si+1}. ${S.name}`;
+ document.getElementById('mres').textContent=sc+' pts';document.getElementById('mlist').textContent=Ls.join('\n');
+ document.getElementById('mnext').textContent=si<STAGES.length-1?'Next floor':'See results';
+ hold=false;setTimeout(()=>document.getElementById('mid').classList.remove('hide'),500);}
+
+function showEnd(){st='end';const tot=scores.reduce((a,b)=>a+b,0);let tt=RANK[0][1];for(const [s,n] of RANK)if(tot>=s)tt=n;
+ if(tot>best){best=tot;localStorage.setItem('kb_best_en',best);}
+ document.getElementById('etitle').textContent=tt;
+ document.getElementById('list').textContent=STAGES.map((s,i)=>`${s.name}: ${scores[i]} pts`).join('\n');
+ document.getElementById('escore').textContent=`Total ${tot} / 500 pts`;
+ document.getElementById('ebest').textContent=`Best so far: ${best} pts`;
+ document.getElementById('end').classList.remove('hide');
+ document.getElementById('share').onclick=()=>{const txt=`I scored ${tot} in The Door-Open Button Person. My title: ${tt}.`;const url=location.origin+location.pathname;if(navigator.share)navigator.share({text:txt,url}).catch(()=>{});else open('https://twitter.com/intent/tweet?text='+encodeURIComponent(txt)+'&url='+encodeURIComponent(url),'_blank');};}
+
+function resetLines(){for(const s of STAGES)for(const l of s.lines)l.shown=false;}
+document.getElementById('go').onclick=()=>{au();scores=[];resetLines();startStage(0);};
+document.getElementById('mnext').onclick=()=>{au();if(si<STAGES.length-1){resetLines();startStage(si+1);}else{document.getElementById('mid').classList.add('hide');showEnd();}};
+document.getElementById('mretry').onclick=()=>{au();resetLines();startStage(si);};
+document.getElementById('again').onclick=()=>{au();scores=[];resetLines();startStage(0);};
+document.getElementById('rec').textContent=best?`Best so far: ${best} pts`:'';
+
+// ---- 入力 ----
+let openPid=null;
+function inBtn(e,b){const r=cv.getBoundingClientRect();const x=e.clientX-r.left,y=e.clientY-r.top;return Math.hypot(x-b.x,y-b.y)<L.br*1.25;}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(st!=='play')return;au();
+ if(inBtn(e,L.bOpen)){openPid=e.pointerId;try{cv.setPointerCapture(e.pointerId);}catch(_){}pressOpen(true);}
+ else if(inBtn(e,L.bClose)){pressClose();}});
+function upP(e){if(e.pointerId===openPid){openPid=null;pressOpen(false);}}
+cv.addEventListener('pointerup',upP);cv.addEventListener('pointercancel',upP);
+addEventListener('keydown',e=>{if(e.repeat)return;if(e.key==='ArrowLeft'||e.key==='z'){au();pressOpen(true);}if(e.key==='ArrowRight'||e.key==='x'){au();pressClose();}});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='z')pressOpen(false);});
+addEventListener('blur',()=>{if(openPid===null)pressOpen(false);});
+
+// ---- 描画 ----
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function circ(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+function wrapText(s,maxW){const out=[];let line='';for(const w of s.split(' ')){const tryL=line?line+' '+w:w;if(line&&ctx.measureText(tryL).width>maxW){out.push(line);line=w;}else line=tryL;}if(line)out.push(line);return out;}
+const SKIN='#f0c9a0';
+function proj(x,z){if(z>=0){const f=1/(1+z*3.2);return {sx:L.cx+x*L.DW*.72*f,fy:L.hz+(L.dBot-L.hz)*f,s:1.2*f};}
+ const k=-z;return {sx:L.cx+x*L.DW*.72*(1+k*1.2),fy:L.dBot+k*L.DH*.4,s:1.2+k*1.4};}
+function drawHall(){const x0=L.cx-L.DW/2,x1=L.cx+L.DW/2;
+ const g=ctx.createLinearGradient(0,L.dTop,0,L.hz);g.addColorStop(0,S.wall[1]);g.addColorStop(1,S.wall[0]);ctx.fillStyle=g;ctx.fillRect(x0,L.dTop,L.DW,L.DH);
+ // 奥の壁
+ const bw=proj(-1.6,1),be=proj(1.6,1);const backTop=L.dTop+L.DH*.06;
+ ctx.fillStyle=S.wall[0];ctx.fillRect(bw.sx,backTop,be.sx-bw.sx,bw.fy-backTop);
+ ctx.fillStyle='rgba(0,0,0,.08)';ctx.fillRect(bw.sx,bw.fy-6,be.sx-bw.sx,6);
+ // 床
+ const n0=proj(-1.6,0),n1=proj(1.6,0);ctx.fillStyle=S.floor;ctx.beginPath();ctx.moveTo(bw.sx,bw.fy);ctx.lineTo(be.sx,be.fy);ctx.lineTo(n1.sx,n1.fy);ctx.lineTo(n0.sx,n0.fy);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(0,0,0,.08)';ctx.lineWidth=1;for(let k=1;k<6;k++){const a=proj(-1.6,k/6),b=proj(1.6,k/6);ctx.beginPath();ctx.moveTo(a.sx,a.fy);ctx.lineTo(b.sx,b.fy);ctx.stroke();}
+ // 横の壁
+ ctx.fillStyle='rgba(0,0,0,.12)';ctx.beginPath();ctx.moveTo(x0-40,L.dTop);ctx.lineTo(bw.sx,backTop);ctx.lineTo(bw.sx,bw.fy);ctx.lineTo(n0.sx,n0.fy);ctx.lineTo(x0-40,L.dBot+40);ctx.fill();
+ ctx.beginPath();ctx.moveTo(x1+40,L.dTop);ctx.lineTo(be.sx,backTop);ctx.lineTo(be.sx,be.fy);ctx.lineTo(n1.sx,n1.fy);ctx.lineTo(x1+40,L.dBot+40);ctx.fill();
+ // 案内板
+ const sw=Math.min(be.sx-bw.sx-10,L.DW*.7);ctx.fillStyle='#2f3a46';rr(L.cx-sw/2,backTop+L.DH*.05,sw,L.DH*.075,4);ctx.fill();
+ ctx.fillStyle='#fff';let fs=Math.round(L.DH*.04);ctx.font=`bold ${fs}px sans-serif`;while(ctx.measureText(S.sign).width>sw-14&&fs>9){fs--;ctx.font=`bold ${fs}px sans-serif`;}ctx.textAlign='center';ctx.fillText(S.sign,L.cx,backTop+L.DH*.102);ctx.textAlign='left';
+ // 観葉植物
+ const pl=proj(-1.35,.75);ctx.fillStyle='#6b4a2a';ctx.fillRect(pl.sx-8*pl.s,pl.fy-18*pl.s,16*pl.s,18*pl.s);circ(pl.sx,pl.fy-34*pl.s,18*pl.s,'#3f7a45');circ(pl.sx-10*pl.s,pl.fy-46*pl.s,12*pl.s,'#4f8f55');
+}
+function person(p,sx,fy,s){
+ const o=p.look,k=L.DH*.0072*s*(o.kid?.62:1);const backv=p.k==='exit';
+ const walking=p.st==='walk'||p.st==='board'||p.st==='exiting'||p.st==='away'||p.st==='jog';
+ const bob=walking?Math.abs(Math.sin(p.phase))*2*k:0;const y=fy-bob;
+ let bow=0;if(p.bowT>0){const a=t-p.bowT;bow=a<1.2?Math.sin(a/1.2*Math.PI):0;}
+ if(p.k==='wave'&&p.st==='waved'&&t>p.waveT+.1)bow=Math.max(bow,0);
+ if(o.wheel){ // 車いすと付き添い
+  const gx=sx+16*k;ctx.fillStyle='#456';rr(gx-12*k,y-82*k,24*k,44*k,6*k);ctx.fill();ctx.fillStyle='#2b3a4a';ctx.fillRect(gx-10*k,y-40*k,8*k,40*k);ctx.fillRect(gx+2*k,y-40*k,8*k,40*k);circ(gx,y-92*k,9*k,SKIN);ctx.fillStyle='#222';ctx.beginPath();ctx.arc(gx,y-92*k,9.5*k,Math.PI,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#333';ctx.lineWidth=3*k;ctx.beginPath();ctx.arc(sx-4*k,y-16*k,16*k,0,7);ctx.stroke();ctx.fillStyle='#999';ctx.fillRect(sx-20*k,y-40*k,30*k,5*k);
+  ctx.fillStyle=o.suit;rr(sx-14*k,y-70*k,26*k,34*k,6*k);ctx.fill();ctx.fillStyle='#55606b';ctx.fillRect(sx-14*k,y-38*k,26*k,10*k);ctx.fillRect(sx+4*k,y-30*k,8*k,26*k);
+  circ(sx-1*k,y-80*k,10*k,SKIN);ctx.fillStyle=o.hair;ctx.beginPath();ctx.arc(sx-1*k,y-80*k,10.5*k,Math.PI*1.05,Math.PI*1.95);ctx.fill();
+  ctx.fillStyle='#222';ctx.fillRect(sx-5*k,y-81*k,2*k,2*k);ctx.fillRect(sx+2*k,y-81*k,2*k,2*k);return;}
+ // 脚
+ const sw=walking?Math.sin(p.phase)*5*k:0;
+ ctx.fillStyle=o.nurse?'#e8e8e8':o.skirt?SKIN:'#2a2a30';ctx.fillRect(sx-9*k+sw,y-42*k,7*k,42*k);ctx.fillRect(sx+2*k-sw,y-42*k,7*k,42*k);
+ ctx.fillStyle='#1a1a1a';ctx.fillRect(sx-10*k+sw,y-4*k,9*k,4*k);ctx.fillRect(sx+1*k-sw,y-4*k,9*k,4*k);
+ // 胴
+ const bw=o.belly?23:18;ctx.fillStyle=o.suit;rr(sx-bw*k,y-80*k,bw*2*k,o.skirt||o.nurse?50*k:40*k,7*k);ctx.fill();
+ if(!backv&&!o.nurse&&!o.skirt){ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(sx-5*k,y-80*k);ctx.lineTo(sx+5*k,y-80*k);ctx.lineTo(sx,y-66*k);ctx.fill();ctx.fillStyle=o.boss?'#7a1f2b':'#2f4f7f';ctx.fillRect(sx-1.5*k,y-77*k,3*k,13*k);}
+ if(o.nurse&&!backv){ctx.fillStyle='#e88';ctx.fillRect(sx-3*k,y-72*k,6*k,2*k);ctx.fillRect(sx-1*k,y-74*k,2*k,6*k);}
+ // 腕
+ ctx.fillStyle=o.suit;
+ const wav=p.k==='wave'&&p.st==='waved'&&t<p.waveT+1.8;
+ if(wav){const a=Math.sin(t*10)*.35;ctx.save();ctx.translate(sx+bw*k,y-76*k);ctx.rotate(-2.4+a);ctx.fillRect(-3*k,0,6*k,28*k);circ(0,30*k,4*k,SKIN);ctx.restore();}
+ else if(p.run&&walking){ctx.save();ctx.translate(sx+bw*k,y-76*k);ctx.rotate(-2.6+Math.sin(p.phase)*.3);ctx.fillRect(-3*k,0,6*k,28*k);circ(0,30*k,4*k,SKIN);ctx.restore();ctx.fillRect(sx-(bw+5)*k,y-78*k,6*k,30*k);}
+ else{ctx.fillRect(sx-(bw+5)*k,y-78*k,6*k,32*k);ctx.fillRect(sx+(bw-1)*k,y-78*k,6*k,32*k);circ(sx-(bw+2)*k,y-45*k,3.5*k,SKIN);circ(sx+(bw+2)*k,y-45*k,3.5*k,SKIN);}
+ if(o.cane){ctx.strokeStyle='#6b4a2a';ctx.lineWidth=2.5*k;ctx.beginPath();ctx.moveTo(sx+(bw+3)*k,y-46*k);ctx.lineTo(sx+(bw+10)*k,y);ctx.stroke();}
+ // 頭
+ const hy=y-92*k+bow*14*k;
+ circ(sx,hy,12*k,backv?o.hair:SKIN);
+ if(!backv){
+  if(o.bald){ctx.fillStyle=o.hair;ctx.fillRect(sx-13*k,hy-3*k,4*k,8*k);ctx.fillRect(sx+9*k,hy-3*k,4*k,8*k);}
+  else{ctx.fillStyle=o.hair;ctx.beginPath();ctx.arc(sx,hy,12.6*k,Math.PI*1.02,Math.PI*1.98);ctx.fill();if(o.skirt){ctx.fillRect(sx-13*k,hy-2*k,4*k,16*k);ctx.fillRect(sx+9*k,hy-2*k,4*k,16*k);}}
+  if(o.nurse){ctx.fillStyle='#fff';ctx.fillRect(sx-7*k,hy-14*k,14*k,5*k);}
+  if(bow<.4){ctx.fillStyle='#222';ctx.fillRect(sx-5*k,hy,2.4*k,2.4*k);ctx.fillRect(sx+3*k,hy,2.4*k,2.4*k);
+   const shout=p.say&&t<p.sayUntil&&!p.say.startsWith('(');if(shout)circ(sx,hy+6*k,2.2*k,'#7a2d2d');else ctx.fillRect(sx-3*k,hy+6*k,6*k,1.3*k);}
+  if(o.phone){ctx.fillStyle='#222';ctx.fillRect(sx-15*k,hy-4*k,4*k,9*k);}
+ }
+}
+function bubble(txt,x,y,act){ctx.font=`${Math.round(clamp(W/28,12,15))}px sans-serif`;const lines=wrapText(txt,W*.6);const lh=18,bh=lines.length*lh+12;const bw=Math.max(...lines.map(l=>ctx.measureText(l).width))+20;
+ const bx=clamp(x-bw/2,6,W-bw-6),by=Math.max(L.top+4,y-bh);
+ ctx.fillStyle=act?'rgba(0,0,0,.6)':'#fff';rr(bx,by,bw,bh,9);ctx.fill();if(!act){ctx.strokeStyle='#999';ctx.lineWidth=1;ctx.stroke();}
+ ctx.fillStyle=act?'#eee':'#222';ctx.textAlign='center';lines.forEach((l,i)=>ctx.fillText(l,bx+bw/2,by+17+i*lh));ctx.textAlign='left';}
+function drawDoors(){const x0=L.cx-L.DW/2,half=L.DW/2,vis=half*(1-door.d);
+ for(const d of [-1,1]){const px=d<0?x0:L.cx+half-vis;const g=ctx.createLinearGradient(px,0,px+vis,0);g.addColorStop(0,'#a9adb2');g.addColorStop(.5,'#d9dcdf');g.addColorStop(1,'#9ea2a7');ctx.fillStyle=g;ctx.fillRect(px,L.dTop,vis,L.DH);
+  ctx.fillStyle='rgba(0,0,0,.18)';if(d<0)ctx.fillRect(px+vis-2,L.dTop,2,L.DH);else ctx.fillRect(px,L.dTop,2,L.DH);}
+}
+function drawFront(){const x0=L.cx-L.DW/2,x1=L.cx+L.DW/2;
+ const g=ctx.createLinearGradient(0,0,W,0);g.addColorStop(0,'#8c7a63');g.addColorStop(.5,'#a8957b');g.addColorStop(1,'#8c7a63');ctx.fillStyle=g;
+ ctx.fillRect(0,L.top,x0,L.dBot-L.top);ctx.fillRect(x1,L.top,W-x1,L.dBot-L.top);ctx.fillRect(x0,L.top,L.DW,L.dTop-L.top);
+ ctx.strokeStyle='#6e6252';ctx.lineWidth=5;ctx.strokeRect(x0-2,L.dTop-2,L.DW+4,L.DH+4);
+ // 階数表示
+ ctx.fillStyle='#111';rr(L.cx-34,L.top+6,68,22,4);ctx.fill();ctx.fillStyle='#ff9a3c';ctx.font='bold 15px monospace';ctx.textAlign='center';ctx.fillText(S.fl+(S.exitStage?' ▼':' ▲'),L.cx,L.top+22);ctx.textAlign='left';
+ // 床
+ ctx.fillStyle='#5a5148';ctx.fillRect(0,L.dBot,W,L.pTop-L.dBot);ctx.fillStyle='#b7b9bb';ctx.fillRect(x0,L.dBot,L.DW,4);
+}
+function drawPanel(){const y0=L.pTop;const g=ctx.createLinearGradient(0,y0,0,H);g.addColorStop(0,'#c7cacd');g.addColorStop(1,'#9fa3a7');ctx.fillStyle=g;ctx.fillRect(0,y0,W,H-y0);
+ ctx.fillStyle='rgba(0,0,0,.12)';ctx.fillRect(0,y0,W,3);
+ for(const [b,lab,sym,on] of [[L.bOpen,'開','◀ ▶',hold],[L.bClose,'閉','▶ ◀',door.mode==='closing'&&t-door.closeStart<.25]]){
+  circ(b.x,b.y,L.br+6,'#7d8186');const gg=ctx.createRadialGradient(b.x-L.br*.3,b.y-L.br*.3,4,b.x,b.y,L.br);gg.addColorStop(0,on?'#fff3c4':'#f4f5f6');gg.addColorStop(1,on?'#f0b74a':'#c9ccd0');ctx.fillStyle=gg;ctx.beginPath();ctx.arc(b.x,b.y+(on?2:0),L.br,0,7);ctx.fill();
+  ctx.fillStyle='#333';ctx.textAlign='center';ctx.font=`bold ${Math.round(L.br*.62)}px sans-serif`;ctx.fillText(lab,b.x,b.y+L.br*.1+(on?2:0));ctx.font=`${Math.round(L.br*.28)}px sans-serif`;ctx.fillText(sym,b.x,b.y+L.br*.55+(on?2:0));ctx.textAlign='left';}
+ ctx.fillStyle='#333';ctx.textAlign='center';ctx.font='12px sans-serif';ctx.fillText('OPEN (hold)',L.bOpen.x,L.by+L.br+22);ctx.fillText('CLOSE (closes now)',L.bClose.x,L.by+L.br+22);
+ // うしろの人
+ if(back&&t<back.until){ctx.font=`${Math.round(clamp(W/27,12,15))}px sans-serif`;ctx.fillStyle='#222';ctx.fillText(back.txt,W/2,y0+24);}
+ else if(t<2.4&&t>-0.5){ctx.font='bold 14px sans-serif';ctx.fillStyle='#333';ctx.fillText(S.hint,W/2,y0+24);}
+ ctx.textAlign='left';
+}
+function drawHud(){ctx.fillStyle='#1d1e21';ctx.fillRect(0,0,W,L.top);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`${si+1}/${STAGES.length}  ${S.name}`,12,25);
+ ctx.textAlign='right';ctx.fillStyle='#bbb';ctx.fillText(door.mode==='closing'?'Doors closing':door.mode==='opening'?'Doors opening':'',W-12,25);ctx.textAlign='left';}
+function draw(){ctx.clearRect(0,0,W,H);if(!S){return;}
+ const x0=L.cx-L.DW/2;
+ ctx.save();ctx.beginPath();ctx.rect(x0,L.dTop,L.DW,L.DH);ctx.clip();drawHall();
+ const outs=P.filter(p=>p.st!=='hidden'&&p.st!=='gone'&&p.st!=='in'&&p.z>=0).sort((a,b)=>b.z-a.z);
+ for(const p of outs){const q=proj(p.x,p.z);person(p,q.sx,q.fy,q.s);}
+ ctx.restore();
+ drawDoors();drawFront();
+ const ins=P.filter(p=>(p.st==='board'||p.st==='exiting')&&p.z<0).sort((a,b)=>b.z-a.z);
+ for(const p of ins){const q=proj(p.x,p.z);ctx.save();ctx.globalAlpha=clamp(1-(-p.z-.18)/.2,0,1);ctx.beginPath();ctx.rect(0,L.top,W,L.dBot-L.top);ctx.clip();person(p,q.sx,q.fy,q.s);ctx.restore();}
+ // ふきだし
+ for(const p of P){if(p.say&&t<p.sayUntil){let q=p.st==='hidden'||p.st==='in'?{sx:p.k==='exit'?L.cx:L.cx+p.x*L.DW*.4,fy:L.dTop+L.DH*.55,s:.6}:proj(p.x,Math.max(p.z,0));
+  const hx=clamp(q.sx,40,W-40),hy=q.fy-L.DH*.0072*q.s*110;bubble(p.say,hx,Math.max(hy,L.dTop+40),p.say.startsWith('('));}}
+ if(narr&&t<narr.until)bubble(narr.txt,W/2,L.dTop+34,true);
+ ctx.font='bold 22px sans-serif';ctx.textAlign='center';for(const p of pops){ctx.fillStyle=`rgba(200,40,40,${p.a})`;ctx.fillText(p.txt,p.x,p.y);}ctx.textAlign='left';
+ drawPanel();drawHud();}
+
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop);}
+resize();S=STAGES[0];door={d:0,mode:'wait'};P=[];requestAnimationFrame(loop);
+window.__kb={get:()=>({st,si,t,d:door.d,mode:door.mode,scores:scores.slice(),results:results.slice(),wasted}),open:v=>pressOpen(v),close:()=>pressClose(),next:()=>document.getElementById('mnext').click(),start:()=>document.getElementById('go').click()};
+</script>
+</body></html>

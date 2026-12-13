@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>When to Stop Clapping</title>
+<meta name="description" content="Starting applause is easy. Stopping it is hard. Not too early, not too late, and never be the last one clapping. A tiny game about Japanese applause etiquette.">
+<meta property="og:title" content="When to Stop Clapping"><meta property="og:description" content="Starting applause is easy. Stopping it is hard. Whatever you do, don't be the last one clapping."><meta property="og:image" content="https://taka52208-glitch.github.io/tiny-etiquette-games/applause/ogp_en.png"><meta name="twitter:card" content="summary_large_image">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#222;font-family:system-ui,"Segoe UI",Roboto,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;color:#222;touch-action:none;-webkit-user-select:none;user-select:none}
+#wrap{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100vw,430px);overflow:hidden;background:#333}
+canvas{display:block;width:100%;height:100%}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:26px;background:rgba(24,26,32,.92);color:#f2f2f2;text-align:center}
+.ov h1{font-size:30px;letter-spacing:.08em}
+.ov p{font-size:14px;line-height:1.9;max-width:330px}
+.ov button{font:inherit;font-size:17px;min-height:48px;padding:10px 26px;border-radius:24px;border:0;background:#f2c14e;color:#222;cursor:pointer;font-weight:bold}
+.ov button.sub{background:#555;color:#fff}
+.ov .big{font-size:30px;color:#f2c14e}
+.hide{display:none!important}
+small{opacity:.75;font-size:12px}
+#list,#mlist{font-size:13px;line-height:1.8;text-align:left;white-space:pre-line}
+</style></head>
+<body>
+<div id="wrap"><canvas id="c"></canvas>
+<div id="title" class="ov">
+<h1>When to Stop Clapping</h1>
+<p>Starting applause is easy.<br>Stopping it is the hard part.</p>
+<p><small>Tap the screen to clap.<br>Your cue is the bow (at the concert, when the baton comes down).<br>Clap before the cue and the whole room goes silent.<br>Start when everyone starts. Stop when everyone stops.<br>Whatever you do, don't be the last one clapping.</small></p>
+<button id="go">Enter the hall</button>
+<small>Sound on</small>
+<small id="rec"></small>
+</div>
+<div id="mid" class="ov hide">
+<p id="mname"></p>
+<div id="mres" class="big"></div>
+<div id="mlist"></div>
+<button id="mnext">Next venue</button>
+<button id="mretry" class="sub">Try again</button>
+</div>
+<div id="end" class="ov hide">
+<p>That concludes today's applause</p>
+<div class="big" id="etitle"></div>
+<div id="list"></div>
+<div id="escore"></div>
+<small id="ebest"></small>
+<button id="share">Share result</button>
+<button id="again" class="sub">Start over</button>
+</div>
+</div>
+<script>
+// ---- 準備 ----
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+let W,H,DPR;
+function resize(){DPR=Math.min(2,devicePixelRatio||1);W=wrap.clientWidth;H=wrap.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);layout();}
+addEventListener('resize',resize);
+const R=Math.random,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k;
+function gauss(){return (R()+R()+R()+R()-2)/0.816;}
+
+// ---- 音 ----
+let ac,master,NB;
+function au(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=.8;master.connect(ac.destination);}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();}
+function nbuf(d){const b=ac.createBuffer(1,Math.max(1,ac.sampleRate*d|0),ac.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=Math.random()*2-1;return b;}
+function tone(f,d,type,vol,t0){if(!ac)return;const t=ac.currentTime+Math.max(0,t0||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(vol||.2,t+.012);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(master);o.start(t);o.stop(t+d+.03);}
+function noise(fq,d,vol,q,t0){if(!ac)return;NB=NB||nbuf(1.5);const t=ac.currentTime+Math.max(0,t0||0),s=ac.createBufferSource();s.buffer=NB;const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=fq;f.Q.value=q||1;const g=ac.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(g).connect(master);s.start(t,Math.random()*.5,d+.02);}
+function clapSnd(v,t0){noise(1100+R()*1400,.07+R()*.04,v,1.1+R(),t0);}
+function myClap(){noise(1500,.09,.9,1.3);noise(700,.05,.5,2);}
+function blip(){tone(520+R()*80,.06,'triangle',.05);}
+function shiin(){tone(196,.9,'sine',.12);tone(185,1.1,'sine',.08,.1);}
+const NOTE=n=>261.63*Math.pow(2,n/12);
+// 曲: [時刻, 音(半音), 長さ, 音色, 音量]
+const SCALE=[0,2,4,5,7,9,11,12,14,16];
+function piano(t,deg,d){const n=SCALE[deg];return [t,n,d||.5,'triangle',.16];}
+
+// ---- 会場 ----
+const STAGES=[
+{name:'School Assembly',place:'gym',who:'principal',type:'kocho',bg:['#6b2a2a','#c9a26b'],floor:'#8a6a45',
+ lines:[[.6,'Ahem. Good morning, everyone.'],[2.6,'The mornings and evenings are getting chilly.'],[5,'Please take care of your health.'],[7.4,'That is all.']],
+ bow:7.4,fly:7.4,tEnd:7.5,mu:.5,sd:.22,dur:3.6,dsd:1.1,fakes:[],music:[]},
+{name:'Piano Recital',place:'community hall',who:'five-year-old pianist',type:'piano',bg:['#1d1d2a','#3a3550'],floor:'#5a4a3a',
+ lines:[[.3,'(a little bow)'],[1.4,'♪'],[6.7,'(...her fingers stopped)'],[8.6,'(...she started playing again)'],[13.1,'(stands up, a little bow)']],
+ bow:13.1,fly:13.0,tEnd:13.15,mu:.4,sd:.2,dur:5,dsd:1.3,mom:3.2,fakes:[[6.9,2]],silent:[[6.5,9]],music:'piano'},
+{name:'Symphony Concert',place:'concert hall',who:'conductor',type:'conductor',bg:['#4a2c1a','#7a4f30'],floor:'#5a3a24',
+ lines:[[.4,'(the baton rises)'],[1.5,'♪'],[7.3,'(the baton stays up)'],[10,'♪'],[15.6,'(the baton slowly comes down)']],
+ bow:16.3,fly:15.6,tEnd:15.7,mu:.65,sd:.25,dur:6.5,dsd:1.6,fakes:[[7.2,3]],silent:[[7,10],[15,15.6]],music:'orch'},
+{name:'Wedding Speech',place:'hotel banquet hall',who:'father of the groom',type:'father',bg:['#e9dccb','#f5ece0'],floor:'#c9b59a',
+ lines:[[.5,'I am the father of the groom.'],[2.8,'Just one last word.'],[5.2,'Ever since he was little, my son was a slow, easygoing boy...'],[8.4,'...and with that, I will keep it brief.'],[10.6,'Oh, one last thing.'],[12.6,'When you fight, be the first to apologize.'],[15.2,'And finally, truly finally.'],[17.4,'Thank you all so very much for today.']],
+ bow:17.4,fly:17.4,tEnd:17.5,mu:.45,sd:.22,dur:4.8,dsd:1.3,fakes:[[9.1,3]],silent:[[8.4,10.6]],music:[]},
+{name:'Year-End Party Sanbon-jime',place:'izakaya banquet room',who:'party organizer',type:'kanji',bg:['#b8955c','#d9bf8a'],floor:'#9c8a5a',rhythm:true,music:[]}
+];
+const RANK=[[0,'Cannot Read the Room'],[150,'Off-Beat Clapper'],[250,'Ordinary Audience Member'],[330,'Considerate Audience Member'],[400,'Applause Professional'],[460,'God of Stopping Applause']];
+
+// 三本締め
+const IV=.36;
+function buildRhythm(){const ks=[0,1,2,4,5,6,8,9,10,12];let b=8,beats=[],lines=[[.5,'The party is in full swing, but...'],[3,'let us close with a sanbon-jime: 3, 3, 3, 1 claps, three times.'],[5.6,'May I borrow your hands?'],[7,'Iyooo!']];
+ for(let s=0;s<3;s++){for(const k of ks)beats.push(b+k*IV);const e=b+12*IV;if(s<2){lines.push([e+.5,s===0?'Yo!':'One more time, yo!']);b=e+1.5;}else b=e;}
+ const last=beats[beats.length-1];lines.push([last+1.7,'Thank you very much!']);return {beats,lines,last};}
+
+// ---- 状態 ----
+let st='title',si=0,S,t=0,taps=[],crowd=[],shameUntil=-9,shameTxt='',flyN=0,lone=false,handK=0,pops=[],scores=[],notesQ=[],musicStarted=false,rh=null,hits=[],extra=0,extraLate=false,endAt=null,sayIdx=-1,flash=0,results=[];
+let best=+localStorage.getItem('hy_best_en')||0;
+let ROWS=[];
+function layout(){ROWS=[];const top=H*.47;for(let r=0;r<4;r++){const s=.72+r*.16,n=8-r,y=top+r*H*.095;ROWS.push({y,s,n});}
+ if(crowd.length){let i=0;for(let r=0;r<4;r++){const Rw=ROWS[r];for(let k=0;k<Rw.n;k++){const m=crowd[i++];if(!m)continue;m.x=(k+.5+(r%2?.25:-.1))*W/Rw.n;m.y=Rw.y;m.s=Rw.s;}}}}
+function makeCrowd(){crowd=[];const HAIR=['#222','#3a2a1e','#555','#6b4a2a','#888','#1b1b1b','#7a5a3a'];
+ for(let r=0;r<4;r++)for(let k=0;k<8-r;k++){
+  const st0=S.rhythm?0:S.tEnd+Math.max(.08,S.mu+gauss()*S.sd);
+  const du=S.rhythm?0:Math.max(1.6,S.dur+gauss()*S.dsd);
+  crowd.push({r,hair:HAIR[(R()*HAIR.length)|0],start:st0,stop:st0+du,ph:R()*6,rate:4+R()*2,fs:null,fe:null,turn:0,acc:0});}
+ if(S.mom){const m=crowd[3];m.stop=Math.max(...crowd.map(c=>c.stop))+S.mom;m.mom=true;m.hair='#b0603a';}
+ for(const [ft,n] of (S.fakes||[]))for(let i=0;i<n;i++){const m=crowd[(R()*crowd.length)|0];m.fs=ft+R()*.25;m.fe=m.fs+.4+R()*.5;}
+ layout();}
+function clapping(m,tt){if(S.rhythm)return m.start>0&&tt>=m.start&&tt<=m.stop;return (tt>=m.start&&tt<=m.stop)||(m.fs!==null&&tt>=m.fs&&tt<=m.fe);}
+function maxStop(){return Math.max(...crowd.map(c=>c.stop));}
+
+function startStage(i){si=i;S=STAGES[i];t=-.6;taps=[];shameUntil=-9;flyN=0;lone=false;pops=[];musicStarted=false;endAt=null;sayIdx=-1;hits=[];extra=0;extraLate=false;
+ if(S.rhythm){rh=buildRhythm();S.lines=rh.lines;hits=rh.beats.map(()=>null);}
+ makeCrowd();st='play';['title','mid','end'].forEach(id=>document.getElementById(id).classList.add('hide'));}
+
+function scheduleMusic(){if(!ac)return;const off=-t;let L=[];
+ if(S.music==='piano'){const a=[0,0,4,4,5,5,4,3,3,2,2,1,1,0];for(let i=0;i<12;i++)L.push(piano(1.5+i*.42,a[i]));L.push(piano(1.5+12*.42,1,.25));
+  const b=[2,1,0,0,4,4,5,5,4,3,2,1,0];for(let i=0;i<b.length;i++)L.push(piano(9+i*.32,b[i],.4));L.push([9+13*.32,0,1.6,'triangle',.18],[9+13*.32,7,1.6,'triangle',.1],[9+13*.32,-12,1.6,'triangle',.12]);}
+ if(S.music==='orch'){const ch=[[0,4,7],[-3,0,4],[-7,-3,0],[-5,-1,2],[0,4,7]],c2=[[5,9,12],[4,7,12],[2,5,9],[-5,2,7],[0,4,7,12]];
+  ch.forEach((c,i)=>c.forEach(n=>{L.push([1.5+i*1.1,n,i===4?1.6:1.2,'sawtooth',.025],[1.5+i*1.1,n-12,i===4?1.6:1.2,'triangle',.06]);}));
+  c2.forEach((c,i)=>c.forEach(n=>{const tt=10+i*.95,d=i===4?1.2:1.1;L.push([tt,n,d,'sawtooth',i===4?.04:.025],[tt,n-12,d,'triangle',.07]);}));
+  for(let k=0;k<6;k++)noise(120,.18,.35,1.5,13.8+k*.09+off);}
+ for(const [tt,n,d,ty,v] of L)tone(NOTE(n),d,ty,v,tt+off);}
+
+// ---- 入力 ----
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(st!=='play'||t<0)return;au();tap();});
+function tap(){myClap();handK=1;taps.push(t);pops.push({x:W/2+(R()-.5)*60,y:H*.86,a:1});
+ if(S.rhythm){let bi=-1,bd=.17;rh.beats.forEach((b,i)=>{const d=Math.abs(t-b);if(hits[i]===null&&d<bd){bd=d;bi=i;}});
+  if(bi>=0)hits[bi]=bd;else{if(t>7){extra++;if(t>rh.last+.2&&t<rh.last+1.7){extraLate=true;shame('One lone clap after the last one');}else if(t>=rh.beats[0]-.3)shame('You were the only one off the beat',1.1);}}return;}
+ if(t<S.fly){flyN++;shame(S.type==='conductor'?'(The baton is still up)':S.type==='piano'?'(She is still playing)':'(He is still talking)');}
+}
+function shame(txt,d){if(t<shameUntil-.6)return;shameUntil=t+(d||1.8);shameTxt=txt;shiin();}
+
+// ---- 進行 ----
+function update(dt){
+ if(st!=='play')return;
+ const prev=t;t+=dt;
+ if(prev<0&&t>=0&&!musicStarted){musicStarted=true;scheduleMusic();}
+ handK=Math.max(0,handK-dt*7);
+ for(const p of pops){p.y-=dt*60;p.a-=dt*1.6;}pops=pops.filter(p=>p.a>0);
+ // せりふ
+ while(sayIdx+1<S.lines.length&&t>=S.lines[sayIdx+1][0]){sayIdx++;blip();}
+ // 観客の拍手の音
+ let n=0;for(const m of crowd){if(clapping(m,t)){m.acc+=m.rate*dt;while(m.acc>=1){m.acc--;n++;}}}
+ const cap=Math.min(n,4);for(let i=0;i<cap;i++)clapSnd(.12*Math.min(1.6,n/cap)/1.3*.8,R()*dt);
+ if(S.rhythm){for(const b of rh.beats)if(prev<b&&t>=b){for(let i=0;i<6;i++)clapSnd(.22,R()*.03);}
+  const th=rh.last+1.7;if(t>=th){for(const m of crowd){if(m.start===0){m.start=th+.2+R()*.5;m.stop=m.start+2+R()*1.5;}}}
+  if(t>rh.last+5)finish();return;}
+ // ひとり拍手
+ const ms=maxStop();const lastTap=taps.length?taps[taps.length-1]:-9;
+ if(!lone&&t>ms+.6&&t-lastTap<.25&&lastTap>S.tEnd){lone=true;shame('(You are the only one clapping)',2.2);}
+ if(t>Math.max(ms,lastTap,S.tEnd+3)+1.6||t>S.tEnd+22)finish();
+}
+
+function finish(){if(st!=='play')return;st='mid';let sc=0,L=[];
+ if(S.rhythm){const nb=rh.beats.length;let hp=0,ok=0;hits.forEach(d=>{if(d!==null){ok++;hp+=70/nb*(.5+.5*(1-d/.17));}});
+  hp=Math.round(hp);let xp=extraLate?0:Math.max(0,30-extra*6);sc=hp+xp;
+  L.push(`Claps in sync: ${ok} / ${nb} (${hp} pts)`);
+  L.push(extraLate?'A lone clap after the very last one (0 pts)':extra?`Extra claps: ${extra} (${xp} pts)`:'Extra claps: none (30 pts)');}
+ else{const after=taps.filter(x=>x>=S.fly);let a=0,b=0,c=flyN?0:30;
+  if(!after.length){L.push('Start: you never clapped (0 pts)');L.push('Stop: - (0 pts)');}
+  else{const d=after[0]-S.tEnd;a=d<.12?18:d<=1?30:d<3?Math.round(lerp(30,5,(d-1)/2)):3;
+   L.push('Start: '+(d<.12?'earlier than anyone':d<=1?'just right':d<3?'a little late':'very late')+` (${a} pts)`);
+   const lt=after[after.length-1],ms=maxStop();const cnt=crowd.filter(m=>m.start<=lt&&lt<=m.stop).length,f=cnt/crowd.length;let w;
+   if(lt>ms){const al=lt-ms;b=al<.35?34:al<1?15:0;w=al<.35?'almost the very last':al<1?'kept going a bit alone':'kept going alone, for a long time';}
+   else if(f>=.85){b=8;w='first to stop';}else if(f>.5){b=Math.round(lerp(40,8,(f-.5)/.35));w='stopped a little early';}else if(f>=.15){b=40;w='right with everyone';}else{b=32;w='among the last';}
+   if(after.length<3){b=Math.max(0,b-10);w+=' (sparse clapping)';}
+   L.push(`Stop: ${w} (${b} pts)`);
+   if(S.mom&&lt>ms-S.mom-.2)L.push('(The longest clapper was the mom in the front row)');}
+  L.push(flyN?`Early claps: ${flyN} (0 pts)`:'Early claps: none (30 pts)');sc=a+b+c;}
+ scores[si]=sc;results[si]=L;
+ document.getElementById('mname').textContent=`${si+1}. ${S.name}`;
+ document.getElementById('mres').textContent=sc+' pts';document.getElementById('mlist').textContent=L.join('\n');
+ document.getElementById('mnext').textContent=si<STAGES.length-1?'Next venue':'See results';
+ setTimeout(()=>document.getElementById('mid').classList.remove('hide'),400);}
+
+function showEnd(){st='end';const tot=scores.reduce((a,b)=>a+b,0);let tt=RANK[0][1];for(const [s,n] of RANK)if(tot>=s)tt=n;
+ if(tot>best){best=tot;localStorage.setItem('hy_best_en',best);}
+ document.getElementById('etitle').textContent=tt;
+ document.getElementById('list').textContent=STAGES.map((s,i)=>`${s.name}: ${scores[i]} pts`).join('\n');
+ document.getElementById('escore').textContent=`Total ${tot} / 500 pts`;
+ document.getElementById('ebest').textContent=`Best so far: ${best} pts`;
+ document.getElementById('end').classList.remove('hide');
+ document.getElementById('share').onclick=()=>{const txt=`I scored ${tot} in When to Stop Clapping. My title: ${tt}.`;const url=location.origin+location.pathname;if(navigator.share)navigator.share({text:txt,url}).catch(()=>{});else open('https://twitter.com/intent/tweet?text='+encodeURIComponent(txt)+'&url='+encodeURIComponent(url),'_blank');};}
+
+document.getElementById('go').onclick=()=>{au();scores=[];startStage(0);};
+document.getElementById('mnext').onclick=()=>{au();if(si<STAGES.length-1)startStage(si+1);else{document.getElementById('mid').classList.add('hide');showEnd();}};
+document.getElementById('mretry').onclick=()=>{au();startStage(si);};
+document.getElementById('again').onclick=()=>{au();scores=[];startStage(0);};
+document.getElementById('rec').textContent=best?`Best so far: ${best} pts`:'';
+
+// ---- 描画 ----
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function circ(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+function wrapText(s,maxW){const out=[];let line='';for(const w of s.split(' ')){const tryL=line?line+' '+w:w;if(line&&ctx.measureText(tryL).width>maxW){out.push(line);line=w;}else line=tryL;}if(line)out.push(line);return out;}
+const SKIN='#f0c9a0';
+function person(x,y,sc,o){ // y=足もと
+ const bow=o.bow||0,back=o.back;
+ ctx.fillStyle=o.suit||'#333';rr(x-18*sc,y-62*sc,36*sc,62*sc,8*sc);ctx.fill();
+ if(!back){ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(x-6*sc,y-62*sc);ctx.lineTo(x+6*sc,y-62*sc);ctx.lineTo(x,y-44*sc);ctx.fill();ctx.fillStyle=o.tie||'#a33';ctx.fillRect(x-2*sc,y-58*sc,4*sc,14*sc);}
+ const hy=y-76*sc+bow*22*sc;
+ circ(x,hy,14*sc,back?(o.hair||'#222'):SKIN);
+ if(!back){
+  if(bow<.5){ctx.fillStyle='#222';ctx.fillRect(x-6*sc,hy-1*sc,3*sc,3*sc);ctx.fillRect(x+3*sc,hy-1*sc,3*sc,3*sc);ctx.fillRect(x-4*sc,hy+6*sc,8*sc,1.5*sc);}
+  ctx.fillStyle=o.hair||'#222';ctx.beginPath();if(o.bald){ctx.arc(x,hy,14*sc,Math.PI*.95,Math.PI*1.05);ctx.lineTo(x,hy);}else ctx.arc(x,hy,14.5*sc,Math.PI*(1.05-bow*.4),Math.PI*(1.95+bow*.4));ctx.fill();
+  if(o.bald){ctx.fillStyle='#ddd';ctx.fillRect(x-15*sc,hy-3*sc,4*sc,7*sc);ctx.fillRect(x+11*sc,hy-3*sc,4*sc,7*sc);}
+ }
+}
+function drawStage(){const sh=H*.42;
+ const g=ctx.createLinearGradient(0,0,0,sh);g.addColorStop(0,S.bg[0]);g.addColorStop(1,S.bg[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,sh);
+ const fy=sh*.92;ctx.fillStyle=S.floor;ctx.fillRect(0,fy,W,sh-fy);
+ const cx=W/2,sc=Math.min(1.25,W/330);
+ const bowK=t>=S.bow?Math.min(1,Math.sin(Math.min(Math.PI,(t-S.bow)*2.2))):0;
+ if(S.type==='kocho'){ctx.fillStyle='#3a1515';ctx.fillRect(0,0,W*.12,sh);ctx.fillRect(W*.88,0,W*.12,sh);
+  person(cx,fy,sc,{bow:bowK,bald:true,hair:'#ccc',suit:'#444',tie:'#226'});
+  ctx.fillStyle='#7a5530';ctx.fillRect(cx-34*sc,fy-44*sc,68*sc,44*sc);ctx.strokeStyle='#222';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,fy-44*sc);ctx.lineTo(cx,fy-60*sc);ctx.stroke();circ(cx,fy-62*sc,4*sc,'#222');}
+ if(S.type==='piano'){ctx.fillStyle='rgba(255,240,200,.12)';ctx.beginPath();ctx.moveTo(cx-20,0);ctx.lineTo(cx+20,0);ctx.lineTo(cx+110,fy);ctx.lineTo(cx-110,fy);ctx.fill();
+  const stand=t>=13.1||t<1.2;const kb=t<1.2?Math.max(0,Math.sin(Math.min(Math.PI,(t-.3)*2.4))):bowK;
+  ctx.fillStyle='#111';rr(cx-110*sc,fy-62*sc,120*sc,40*sc,10*sc);ctx.fill();ctx.fillRect(cx-100*sc,fy-24*sc,6*sc,24*sc);ctx.fillRect(cx-10*sc,fy-24*sc,6*sc,24*sc);
+  const play=!stand&&((t>1.5&&t<6.5)||(t>9&&t<13));
+  person(cx+(stand?40:22)*sc,fy-(stand?0:10*sc),sc*.5,{bow:kb,suit:'#d8557a',tie:'#fff',hair:'#3a2a1e'});
+  if(play){ctx.fillStyle='#fff';ctx.font=`${16*sc}px sans-serif`;ctx.fillText('♪',cx-60*sc+Math.sin(t*5)*10,fy-80*sc-((t*40)%30));}}
+ if(S.type==='conductor'){for(let k=0;k<9;k++){const ox=W*(.1+.8*k/8),oy=fy-50*sc-((k%2)*10*sc);circ(ox,oy,7*sc,'#222');ctx.fillStyle='#111';ctx.fillRect(ox-8*sc,oy+6*sc,16*sc,18*sc);}
+  const turned=t>=S.bow;ctx.fillStyle='#5a3a24';ctx.fillRect(cx-26*sc,fy-10*sc,52*sc,10*sc);
+  person(cx,fy-10*sc,sc,{back:!turned,bow:bowK,suit:'#111',tie:'#fff',hair:'#ddd'});
+  if(!turned){const up=t<15.6;const sw=(t>1.5&&t<7)||(t>10&&t<15)?Math.sin(t*6)*.5:0;const ang=up?-1.1+sw:.9;ctx.strokeStyle='#fff';ctx.lineWidth=2;const hx=cx+18*sc,hy=fy-60*sc;ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx+Math.cos(ang)*34*sc,hy+Math.sin(ang)*34*sc);ctx.stroke();}}
+ if(S.type==='father'){for(let k=0;k<6;k++)circ(W*(.08+.84*k/5),sh*.18,14,k%2?'#f4b6c2':'#fff');
+  person(cx,fy,sc,{bow:bowK,suit:'#222',tie:'#ddd',hair:'#666'});ctx.strokeStyle='#888';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(cx+26*sc,fy);ctx.lineTo(cx+26*sc,fy-64*sc);ctx.stroke();circ(cx+24*sc,fy-66*sc,5*sc,'#333');}
+ if(S.type==='kanji'){ctx.fillStyle='#fff';ctx.fillRect(W*.2,40,W*.6,sh*.17);ctx.fillStyle='#222';ctx.font=`bold ${Math.round(sh*.06)}px sans-serif`;ctx.textAlign='center';ctx.fillText('YEAR-END PARTY',W/2,40+sh*.135);ctx.textAlign='left';
+  person(cx,fy,sc,{suit:'#4a5a7a',tie:'#e33',hair:'#222'});
+  let near=1;for(const b of rh.beats)near=Math.min(near,Math.abs(t-b));const gap=(t>6.8&&t<rh.last+.3)?(near<.06?2:22):30;
+  circ(cx-gap*sc,fy-50*sc,6*sc,SKIN);circ(cx+gap*sc,fy-50*sc,6*sc,SKIN);
+}
+ // ふきだし
+ if(sayIdx>=0){const s=S.lines[sayIdx][1];const isAct=s.startsWith('(')||s==='♪';
+  ctx.font=`${Math.round(15*Math.min(1.1,sc))}px sans-serif`;const lines=wrapText(s,W*.78);const lh=20,bh=lines.length*lh+16,bw=Math.min(W*.86,Math.max(...lines.map(l=>ctx.measureText(l).width))+28),bx=(W-bw)/2,by=40+(S.type==='kanji'?sh*.2:0);
+  if(s!=='♪'){ctx.fillStyle=isAct?'rgba(0,0,0,.55)':'#fff';rr(bx,by,bw,bh,10);ctx.fill();ctx.fillStyle=isAct?'#eee':'#222';ctx.textAlign='center';lines.forEach((l,i)=>ctx.fillText(l,W/2,by+22+i*lh));ctx.textAlign='left';}}
+}
+function drawCrowd(){const turnK=t<shameUntil?1:0;
+ ctx.fillStyle='#2a2622';ctx.fillRect(0,H*.42,W,H*.58);
+ for(let r=0;r<4;r++){ctx.fillStyle=r%2?'#3a332c':'#342e28';ctx.fillRect(0,ROWS[r].y+4,W,H*.05);}
+ for(const m of crowd){m.turn=lerp(m.turn,turnK,.2);const s=m.s,x=m.x,y=m.y;
+  ctx.fillStyle=['#4a5568','#6b4f3a','#3d5a4a','#5a3d55','#6a6a6a'][m.r%5];rr(x-17*s,y-6*s,34*s,30*s,9*s);ctx.fill();
+  const hy=y-18*s;
+  if(m.turn>.5){circ(x,hy,13*s,SKIN);ctx.fillStyle=m.hair;ctx.beginPath();ctx.arc(x,hy,13.5*s,Math.PI*1.05,Math.PI*1.95);ctx.fill();ctx.fillStyle='#222';const ey=hy+1*s;circ(x-4.5*s,ey,1.8*s,'#222');circ(x+4.5*s,ey,1.8*s,'#222');ctx.fillRect(x-3*s,hy+7*s,6*s,1.4*s);}
+  else{circ(x,hy,13*s,m.hair);}
+  let c=false;if(S.rhythm){let near=1;for(const b of rh.beats)near=Math.min(near,Math.abs(t-b));c=(t>6.8&&t<rh.last+.3)||clapping2(m);if(c&&t<rh.last+.3){const g=near<.06?1:6;circ(x-g*s,hy-14*s,5*s,SKIN);circ(x+g*s,hy-14*s,5*s,SKIN);continue;}}
+  else c=clapping(m,t);
+  if(c){const g=Math.abs(Math.sin(t*m.rate*Math.PI+m.ph))*7*s;circ(x-1.5*s-g,hy-15*s,5*s,SKIN);circ(x+1.5*s+g,hy-15*s,5*s,SKIN);}
+ }}
+function clapping2(m){return m.start>0&&t>=m.start&&t<=m.stop;}
+function drawMe(){const y=H*.93,g=lerp(46,4,Math.min(1,handK*1.4));const s=Math.min(1.2,W/360);
+ ctx.fillStyle=SKIN;ctx.strokeStyle='#c9a07a';ctx.lineWidth=2;
+ for(const d of [-1,1]){ctx.save();ctx.translate(W/2+d*(g+22*s),y);ctx.rotate(d*.25);ctx.beginPath();ctx.ellipse(0,0,24*s,40*s,0,0,7);ctx.fill();ctx.stroke();ctx.restore();}
+ ctx.font=`bold ${22*s}px sans-serif`;ctx.textAlign='center';for(const p of pops){ctx.fillStyle=`rgba(255,230,140,${p.a})`;ctx.fillText('CLAP',p.x,p.y);}ctx.textAlign='left';
+}
+function drawHud(){ctx.fillStyle='rgba(0,0,0,.45)';rr(8,8,W-16,26,8);ctx.fill();ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`${si+1}/${STAGES.length}  ${S.name} (${S.place})`,16,26);
+ if(t<0||(t<1.4&&!S.rhythm)){ctx.textAlign='center';ctx.font='bold 14px sans-serif';ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillText(S.rhythm?'Clap along: 3-3-3-1, three times':S.type==='conductor'?'Cue: when the baton comes down':'Cue: the bow',W/2,H*.445);ctx.textAlign='left';}
+ if(t<shameUntil){ctx.fillStyle='rgba(20,30,60,.35)';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 26px sans-serif';ctx.fillText('Silence...',W/2,H*.3);ctx.font='14px sans-serif';ctx.fillText(shameTxt,W/2,H*.3+28);ctx.textAlign='left';}}
+function draw(){ctx.clearRect(0,0,W,H);if(!S){ctx.fillStyle='#333';ctx.fillRect(0,0,W,H);return;}drawStage();drawCrowd();drawMe();drawHud();}
+
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop);}
+resize();S=STAGES[0];makeCrowd();requestAnimationFrame(loop);
+</script>
+</body></html>
